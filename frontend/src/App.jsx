@@ -1,148 +1,112 @@
 import { useEffect, useState } from 'react'
 import './App.css'
 
-const emptyForm = { name: '', address: '' }
+const configs = {
+  parks: {
+    label: 'Parks', singular: 'park', id: 'park_id', endpoint: '/api/parks',
+    fields: [{ name: 'name', label: 'Park name', type: 'text' }, { name: 'address', label: 'Address', type: 'text' }],
+  },
+  rides: {
+    label: 'Rides', singular: 'ride', id: 'ride_id', endpoint: '/api/rides',
+    fields: [{ name: 'name', label: 'Ride name', type: 'text' }, { name: 'park_id', label: 'Park', type: 'select', options: 'parks' }],
+  },
+  users: {
+    label: 'Users', singular: 'user', id: 'user_id', endpoint: '/api/users',
+    fields: [{ name: 'username', label: 'Username', type: 'text' }],
+  },
+  reviews: {
+    label: 'Reviews', singular: 'review', id: 'review_id', endpoint: '/api/reviews',
+    fields: [
+      { name: 'rating', label: 'Rating (1-5)', type: 'number' },
+      { name: 'comment', label: 'Comment', type: 'textarea' },
+      { name: 'user_id', label: 'User', type: 'select', options: 'users' },
+      { name: 'ride_id', label: 'Ride', type: 'select', options: 'rides' },
+    ],
+  },
+}
+
+const optionIds = { parks: 'park_id', users: 'user_id', rides: 'ride_id' }
+const emptyForms = {
+  parks: { name: '', address: '' },
+  rides: { name: '', park_id: '' },
+  users: { username: '' },
+  reviews: { rating: '', comment: '', user_id: '', ride_id: '' },
+}
 
 function App() {
-  const [parks, setParks] = useState([])
-  const [form, setForm] = useState(emptyForm)
+  const [active, setActive] = useState('rides')
+  const [data, setData] = useState({ parks: [], rides: [], users: [], reviews: [] })
+  const [form, setForm] = useState(emptyForms.rides)
   const [editingId, setEditingId] = useState(null)
   const [error, setError] = useState('')
-  const [isLoading, setIsLoading] = useState(true)
-
-  async function loadParks() {
-    try {
-      const response = await fetch('/api/parks')
-      if (!response.ok) throw new Error('Unable to load parks.')
-      setParks(await response.json())
-    } catch (requestError) {
-      setError(requestError.message)
-    } finally {
-      setIsLoading(false)
-    }
-  }
+  const [loading, setLoading] = useState(true)
+  const config = configs[active]
+  const rows = data[active]
 
   useEffect(() => {
-    loadParks()
+    Promise.all(Object.entries({ parks: '/api/parks', rides: '/api/rides', users: '/api/users', reviews: '/api/reviews' }).map(async ([key, url]) => {
+      const response = await fetch(url)
+      if (!response.ok) throw new Error(`Unable to load ${key}.`)
+      return [key, await response.json()]
+    })).then((entries) => setData(Object.fromEntries(entries))).catch((requestError) => setError(requestError.message)).finally(() => setLoading(false))
   }, [])
 
-  function handleChange(event) {
-    setForm({ ...form, [event.target.name]: event.target.value })
+  function resetForm(table = active) {
+    setEditingId(null)
+    setForm({ ...emptyForms[table] })
   }
-
-  function startEditing(park) {
-    setEditingId(park.park_id)
-    setForm({ name: park.name, address: park.address })
+  function editRow(row) {
+    setEditingId(row[config.id])
+    setForm(Object.fromEntries(config.fields.map((field) => [field.name, row[field.name]])))
     setError('')
   }
-
-  function resetForm() {
-    setEditingId(null)
-    setForm(emptyForm)
-  }
-
-  async function handleSubmit(event) {
+  async function submit(event) {
     event.preventDefault()
     setError('')
-    const url = editingId ? `/api/parks/${editingId}` : '/api/parks'
-    const method = editingId ? 'PUT' : 'POST'
-
+    const url = editingId ? `${config.endpoint}/${editingId}` : config.endpoint
+    const payload = Object.fromEntries(Object.entries(form).map(([key, value]) => [key, ['park_id', 'user_id', 'ride_id', 'rating'].includes(key) ? Number(value) : value]))
     try {
-      const response = await fetch(url, {
-        method,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(form),
-      })
-      const data = await response.json()
-      if (!response.ok) throw new Error(data.error || 'Unable to save park.')
-
-      if (editingId) {
-        setParks(parks.map((park) => (park.park_id === editingId ? data : park)))
-      } else {
-        setParks([...parks, data])
-      }
+      const response = await fetch(url, { method: editingId ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
+      const result = response.status === 204 ? null : await response.json()
+      if (!response.ok) throw new Error(result.error || `Unable to save ${config.singular}.`)
+        setData({ ...data, [active]: editingId ? rows.map((row) => row[config.id] === editingId ? result : row) : [...rows, result] })
       resetForm()
-    } catch (requestError) {
-      setError(requestError.message)
-    }
+    } catch (requestError) { setError(requestError.message) }
   }
-
-  async function handleDelete(park) {
-    if (!window.confirm(`Delete ${park.name}?`)) return
-    setError('')
+  async function deleteRow(row) {
+    if (!window.confirm(`Delete this ${config.singular}?`)) return
     try {
-      const response = await fetch(`/api/parks/${park.park_id}`, { method: 'DELETE' })
-      if (!response.ok) throw new Error('Unable to delete park.')
-      setParks(parks.filter((item) => item.park_id !== park.park_id))
-      if (editingId === park.park_id) resetForm()
-    } catch (requestError) {
-      setError(requestError.message)
-    }
+      const response = await fetch(`${config.endpoint}/${row[config.id]}`, { method: 'DELETE' })
+      const result = response.status === 204 ? null : await response.json()
+      if (!response.ok) throw new Error(result.error || `Unable to delete ${config.singular}.`)
+        setData({ ...data, [active]: rows.filter((item) => item[config.id] !== row[config.id]) })
+      if (editingId === row[config.id]) resetForm()
+    } catch (requestError) { setError(requestError.message) }
   }
 
-  return (
-    <main className="app-shell">
-      <header className="hero-banner">
-        <p className="eyebrow">COASTER DATABASE</p>
-        <h1>Park directory</h1>
-        <p className="subtitle">Keep every destination in your ride database up to date.</p>
-      </header>
-
-      <section className="content-grid">
-        <form className="park-form" onSubmit={handleSubmit}>
-          <div className="form-heading">
-            <div>
-              <p className="eyebrow">{editingId ? 'EDIT PARK' : 'NEW ENTRY'}</p>
-              <h2>{editingId ? 'Update park' : 'Add a park'}</h2>
-            </div>
-            <span className="form-number">{editingId ? `#${editingId}` : '+'}</span>
-          </div>
-          <label>
-            Park name
-            <input name="name" value={form.name} onChange={handleChange} placeholder="e.g. Cedar Point" required />
-          </label>
-          <label>
-            Address
-            <input name="address" value={form.address} onChange={handleChange} placeholder="e.g. Sandusky, OH" required />
-          </label>
-          <div className="form-actions">
-            <button className="primary-button" type="submit">{editingId ? 'Save changes' : 'Add park'}</button>
-            {editingId && <button className="text-button" type="button" onClick={resetForm}>Cancel</button>}
-          </div>
-          {error && <p className="error-message" role="alert">{error}</p>}
-        </form>
-
-        <section className="parks-panel">
-          <div className="panel-heading">
-            <div>
-              <p className="eyebrow">PARKS</p>
-              <h2>Saved destinations</h2>
-            </div>
-            <span className="count-badge">{parks.length}</span>
-          </div>
-          {isLoading ? <p className="empty-state">Loading parks...</p> : parks.length === 0 ? (
-            <p className="empty-state">No parks yet. Add your first destination.</p>
-          ) : (
-            <div className="park-list">
-              {parks.map((park) => (
-                <article className="park-row" key={park.park_id}>
-                  <div className="park-index">{String(park.park_id).padStart(2, '0')}</div>
-                  <div className="park-details">
-                    <h3>{park.name}</h3>
-                    <p>{park.address}</p>
-                  </div>
-                  <div className="row-actions">
-                    <button className="icon-button" type="button" onClick={() => startEditing(park)}>Edit</button>
-                    <button className="icon-button delete-button" type="button" onClick={() => handleDelete(park)}>Delete</button>
-                  </div>
-                </article>
-              ))}
-            </div>
-          )}
-        </section>
+  return <main className="app-shell">
+    <header className="hero-banner">
+      <p className="eyebrow">COASTER DATABASE</p>
+      <h1>Manage your data</h1>
+      <p className="subtitle">Add, update, and remove parks, rides, users, and reviews.</p>
+    </header>
+    <nav className="tabs" aria-label="Tables">{Object.entries(configs).map(([key, item]) => <button className={active === key ? 'tab active' : 'tab'} key={key} onClick={() => { setActive(key); resetForm(key); setError('') }}>{item.label}</button>)}</nav>
+    <section className="content-grid">
+      <form className="park-form" onSubmit={submit}>
+        <div className="form-heading"><div><p className="eyebrow">{editingId ? `EDIT ${config.label.toUpperCase()}` : `NEW ${config.singular.toUpperCase()}`}</p><h2>{editingId ? `Update ${config.singular}` : `Add a ${config.singular}`}</h2></div><span className="form-number">{editingId ? `#${editingId}` : '+'}</span></div>
+        {config.fields.map((field) => <label key={field.name}>{field.label}
+          {field.type === 'select' ? <select name={field.name} value={form[field.name]} onChange={(event) => setForm({ ...form, [field.name]: event.target.value })} required><option value="">Select {field.label.toLowerCase()}</option>{data[field.options].map((option) => <option key={option[optionIds[field.options]]} value={option[optionIds[field.options]]}>{option.name || option.username}</option>)}</select>
+            : field.type === 'textarea' ? <textarea name={field.name} value={form[field.name]} onChange={(event) => setForm({ ...form, [field.name]: event.target.value })} required />
+              : <input name={field.name} type={field.type} min={field.type === 'number' ? 1 : undefined} max={field.type === 'number' ? 5 : undefined} value={form[field.name]} onChange={(event) => setForm({ ...form, [field.name]: event.target.value })} required />}
+        </label>)}
+        <div className="form-actions"><button className="primary-button" type="submit">{editingId ? 'Save changes' : `Add ${config.singular}`}</button>{editingId && <button className="text-button" type="button" onClick={resetForm}>Cancel</button>}</div>
+        {error && <p className="error-message" role="alert">{error}</p>}
+      </form>
+      <section className="parks-panel"><div className="panel-heading"><div><p className="eyebrow">{config.label.toUpperCase()}</p><h2>Saved {config.label.toLowerCase()}</h2></div><span className="count-badge">{rows.length}</span></div>
+        {loading ? <p className="empty-state">Loading data...</p> : rows.length === 0 ? <p className="empty-state">No {config.label.toLowerCase()} yet.</p> : <div className="park-list">{rows.map((row) => <article className="park-row" key={row[config.id]}><div className="park-index">{String(row[config.id]).padStart(2, '0')}</div><div className="park-details"><h3>{active === 'reviews' ? `${row.rating}/5 — ${row.ride_name}` : active === 'rides' ? row.name : row.name || row.username}</h3><p>{active === 'reviews' ? `${row.username}: ${row.comment}` : active === 'rides' ? row.park_name : active === 'parks' ? row.address : 'Registered coaster enthusiast'}</p></div><div className="row-actions"><button className="icon-button" type="button" onClick={() => editRow(row)}>Edit</button><button className="icon-button delete-button" type="button" onClick={() => deleteRow(row)}>Delete</button></div></article>)}</div>}
       </section>
-    </main>
-  )
+    </section>
+  </main>
 }
 
 export default App

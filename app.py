@@ -105,6 +105,165 @@ def delete_park(park_id):
     return "", 204
 
 
+def serialize_ride(ride):
+    return {
+        "ride_id": ride.ride_id,
+        "name": ride.name,
+        "park_id": ride.park_id,
+        "park_name": ride.park.name,
+    }
+
+
+def serialize_user(user):
+    return {"user_id": user.user_id, "username": user.username}
+
+
+def serialize_review(review):
+    return {
+        "review_id": review.review_id,
+        "rating": review.rating,
+        "comment": review.comment,
+        "user_id": review.user_id,
+        "username": review.user.username,
+        "ride_id": review.ride_id,
+        "ride_name": review.ride.name,
+    }
+
+
+@app.get("/api/rides")
+def get_rides():
+    return jsonify([serialize_ride(ride) for ride in Ride.query.order_by(Ride.ride_id)])
+
+
+@app.post("/api/rides")
+def create_ride():
+    data = request.get_json(silent=True) or {}
+    name = data.get("name", "").strip()
+    park_id = data.get("park_id")
+    if not name or not isinstance(park_id, int):
+        return jsonify({"error": "Name and park are required."}), 400
+    if not db.session.get(Park, park_id):
+        return jsonify({"error": "Selected park does not exist."}), 400
+    ride = Ride(name=name, park_id=park_id)
+    db.session.add(ride)
+    db.session.commit()
+    return jsonify(serialize_ride(ride)), 201
+
+
+@app.put("/api/rides/<int:ride_id>")
+def update_ride(ride_id):
+    ride = db.get_or_404(Ride, ride_id)
+    data = request.get_json(silent=True) or {}
+    name = data.get("name", "").strip()
+    park_id = data.get("park_id")
+    if not name or not isinstance(park_id, int):
+        return jsonify({"error": "Name and park are required."}), 400
+    if not db.session.get(Park, park_id):
+        return jsonify({"error": "Selected park does not exist."}), 400
+    ride.name, ride.park_id = name, park_id
+    db.session.commit()
+    return jsonify(serialize_ride(ride))
+
+
+@app.delete("/api/rides/<int:ride_id>")
+def delete_ride(ride_id):
+    ride = db.get_or_404(Ride, ride_id)
+    if Review.query.filter_by(ride_id=ride_id).first():
+        return jsonify({"error": "Delete this ride's reviews first."}), 409
+    db.session.delete(ride)
+    db.session.commit()
+    return "", 204
+
+
+@app.get("/api/users")
+def get_users():
+    return jsonify([serialize_user(user) for user in User.query.order_by(User.user_id)])
+
+
+@app.post("/api/users")
+def create_user():
+    username = (request.get_json(silent=True) or {}).get("username", "").strip()
+    if not username:
+        return jsonify({"error": "Username is required."}), 400
+    if User.query.filter_by(username=username).first():
+        return jsonify({"error": "Username already exists."}), 409
+    user = User(username=username)
+    db.session.add(user)
+    db.session.commit()
+    return jsonify(serialize_user(user)), 201
+
+
+@app.put("/api/users/<int:user_id>")
+def update_user(user_id):
+    user = db.get_or_404(User, user_id)
+    username = (request.get_json(silent=True) or {}).get("username", "").strip()
+    if not username:
+        return jsonify({"error": "Username is required."}), 400
+    duplicate = User.query.filter(User.username == username, User.user_id != user_id).first()
+    if duplicate:
+        return jsonify({"error": "Username already exists."}), 409
+    user.username = username
+    db.session.commit()
+    return jsonify(serialize_user(user))
+
+
+@app.delete("/api/users/<int:user_id>")
+def delete_user(user_id):
+    user = db.get_or_404(User, user_id)
+    if Review.query.filter_by(user_id=user_id).first():
+        return jsonify({"error": "Delete this user's reviews first."}), 409
+    db.session.delete(user)
+    db.session.commit()
+    return "", 204
+
+
+@app.get("/api/reviews")
+def get_reviews():
+    return jsonify([serialize_review(review) for review in Review.query.order_by(Review.review_id)])
+
+
+def review_values(data):
+    rating, comment = data.get("rating"), data.get("comment", "").strip()
+    user_id, ride_id = data.get("user_id"), data.get("ride_id")
+    if not isinstance(rating, int) or not 1 <= rating <= 5 or not comment:
+        return None, "Rating (1-5) and comment are required."
+    if not isinstance(user_id, int) or not isinstance(ride_id, int):
+        return None, "User and ride are required."
+    if not db.session.get(User, user_id) or not db.session.get(Ride, ride_id):
+        return None, "Selected user or ride does not exist."
+    return (rating, comment, user_id, ride_id), None
+
+
+@app.post("/api/reviews")
+def create_review():
+    values, error = review_values(request.get_json(silent=True) or {})
+    if error:
+        return jsonify({"error": error}), 400
+    review = Review(rating=values[0], comment=values[1], user_id=values[2], ride_id=values[3])
+    db.session.add(review)
+    db.session.commit()
+    return jsonify(serialize_review(review)), 201
+
+
+@app.put("/api/reviews/<int:review_id>")
+def update_review(review_id):
+    review = db.get_or_404(Review, review_id)
+    values, error = review_values(request.get_json(silent=True) or {})
+    if error:
+        return jsonify({"error": error}), 400
+    review.rating, review.comment, review.user_id, review.ride_id = values
+    db.session.commit()
+    return jsonify(serialize_review(review))
+
+
+@app.delete("/api/reviews/<int:review_id>")
+def delete_review(review_id):
+    review = db.get_or_404(Review, review_id)
+    db.session.delete(review)
+    db.session.commit()
+    return "", 204
+
+
 @app.route("/")
 def helloWorld():
     return "Hello World!"
