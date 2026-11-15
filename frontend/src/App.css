@@ -28,6 +28,9 @@ button { cursor: pointer; font: inherit; }
 .row-actions { display: flex; gap: 10px; }
 .delete-button:hover { color: var(--error); }
 .empty-state { border-top: 1px solid var(--border); color: var(--text); padding-top: 24px; }
+.filter-bar { align-items: center; display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
+.filter-bar input, .filter-bar select { flex: 1 1 140px; margin: 0; min-width: 120px; padding: 9px 10px; }
+.filter-bar .text-button { flex: 0 0 auto; }
 @media (max-width: 760px) {
   .app-shell { padding: 30px 20px 48px; }
   .content-grid { display: block; padding-top: 28px; }

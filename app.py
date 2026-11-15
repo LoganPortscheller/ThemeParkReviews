@@ -1,6 +1,6 @@
 from flask import Flask, jsonify, request
 from flask_sqlalchemy import SQLAlchemy
-from sqlalchemy import CheckConstraint
+from sqlalchemy import CheckConstraint, func
 
 app = Flask(__name__)
 app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite:///coasters.db"
@@ -55,10 +55,25 @@ def get_parks():
     parks = Park.query.order_by(Park.park_id).all()
     return jsonify(
         [
-            {"park_id": park.park_id, "name": park.name, "address": park.address}
+            {
+                "park_id": park.park_id,
+                "name": park.name,
+                "address": park.address,
+                "average_rating": average_park_rating(park.park_id),
+            }
             for park in parks
         ]
     )
+
+
+def average_park_rating(park_id):
+    average = (
+        db.session.query(func.avg(Review.rating))
+        .join(Ride, Review.ride_id == Ride.ride_id)
+        .filter(Ride.park_id == park_id)
+        .scalar()
+    )
+    return round(float(average), 1) if average is not None else None
 
 
 @app.post("/api/parks")
@@ -74,7 +89,12 @@ def create_park():
     db.session.commit()
     return (
         jsonify(
-            {"park_id": park.park_id, "name": park.name, "address": park.address}
+            {
+                "park_id": park.park_id,
+                "name": park.name,
+                "address": park.address,
+                "average_rating": average_park_rating(park.park_id),
+            }
         ),
         201,
     )
@@ -93,7 +113,12 @@ def update_park(park_id):
     park.address = address
     db.session.commit()
     return jsonify(
-        {"park_id": park.park_id, "name": park.name, "address": park.address}
+        {
+            "park_id": park.park_id,
+            "name": park.name,
+            "address": park.address,
+            "average_rating": average_park_rating(park.park_id),
+        }
     )
 
 
