@@ -49,7 +49,7 @@ def init_db():
     db.create_all()
     print("Database tables created.")
 
-
+# Gets Park tables
 @app.get("/api/parks")
 def get_parks():
     parks = Park.query.order_by(Park.park_id).all()
@@ -65,7 +65,7 @@ def get_parks():
         ]
     )
 
-
+# Returns average rating of the given park ID
 def average_park_rating(park_id):
     average = (
         db.session.query(func.avg(Review.rating))
@@ -75,7 +75,7 @@ def average_park_rating(park_id):
     )
     return round(float(average), 1) if average is not None else None
 
-
+# Creates new Park tuple
 @app.post("/api/parks")
 def create_park():
     data = request.get_json(silent=True) or {}
@@ -99,7 +99,7 @@ def create_park():
         201,
     )
 
-
+# Updates existing park table
 @app.put("/api/parks/<int:park_id>")
 def update_park(park_id):
     park = db.get_or_404(Park, park_id)
@@ -121,15 +121,18 @@ def update_park(park_id):
         }
     )
 
-
+# Deletes an existing Park tuple
 @app.delete("/api/parks/<int:park_id>")
 def delete_park(park_id):
     park = db.get_or_404(Park, park_id)
+    if Ride.query.filter_by(park_id=park_id).first():
+        return jsonify({"error": "Delete this park's rides first."}), 409
     db.session.delete(park)
     db.session.commit()
     return "", 204
 
 
+# Serialize functions
 def serialize_ride(ride):
     return {
         "ride_id": ride.ride_id,
@@ -138,10 +141,8 @@ def serialize_ride(ride):
         "park_name": ride.park.name,
     }
 
-
 def serialize_user(user):
     return {"user_id": user.user_id, "username": user.username}
-
 
 def serialize_review(review):
     return {
@@ -155,11 +156,12 @@ def serialize_review(review):
     }
 
 
+# Gets Ride table
 @app.get("/api/rides")
 def get_rides():
     return jsonify([serialize_ride(ride) for ride in Ride.query.order_by(Ride.ride_id)])
 
-
+# Creates new Ride tuple
 @app.post("/api/rides")
 def create_ride():
     data = request.get_json(silent=True) or {}
@@ -174,7 +176,7 @@ def create_ride():
     db.session.commit()
     return jsonify(serialize_ride(ride)), 201
 
-
+# Updates existing Ride tuple
 @app.put("/api/rides/<int:ride_id>")
 def update_ride(ride_id):
     ride = db.get_or_404(Ride, ride_id)
@@ -190,6 +192,7 @@ def update_ride(ride_id):
     return jsonify(serialize_ride(ride))
 
 
+# Deletes existing Ride tuple
 @app.delete("/api/rides/<int:ride_id>")
 def delete_ride(ride_id):
     ride = db.get_or_404(Ride, ride_id)
@@ -200,11 +203,13 @@ def delete_ride(ride_id):
     return "", 204
 
 
+# Gets User table
 @app.get("/api/users")
 def get_users():
     return jsonify([serialize_user(user) for user in User.query.order_by(User.user_id)])
 
 
+# Creates new User tuple
 @app.post("/api/users")
 def create_user():
     username = (request.get_json(silent=True) or {}).get("username", "").strip()
@@ -218,6 +223,7 @@ def create_user():
     return jsonify(serialize_user(user)), 201
 
 
+# Updates existing User tuple
 @app.put("/api/users/<int:user_id>")
 def update_user(user_id):
     user = db.get_or_404(User, user_id)
@@ -232,6 +238,7 @@ def update_user(user_id):
     return jsonify(serialize_user(user))
 
 
+# Deletes existing User tuple
 @app.delete("/api/users/<int:user_id>")
 def delete_user(user_id):
     user = db.get_or_404(User, user_id)
@@ -242,6 +249,7 @@ def delete_user(user_id):
     return "", 204
 
 
+# Gets Review table
 @app.get("/api/reviews")
 def get_reviews():
     return jsonify([serialize_review(review) for review in Review.query.order_by(Review.review_id)])
@@ -259,6 +267,7 @@ def review_values(data):
     return (rating, comment, user_id, ride_id), None
 
 
+# Creates Review tuple
 @app.post("/api/reviews")
 def create_review():
     values, error = review_values(request.get_json(silent=True) or {})
@@ -270,6 +279,7 @@ def create_review():
     return jsonify(serialize_review(review)), 201
 
 
+# Updates existing Review tuple
 @app.put("/api/reviews/<int:review_id>")
 def update_review(review_id):
     review = db.get_or_404(Review, review_id)
@@ -281,6 +291,7 @@ def update_review(review_id):
     return jsonify(serialize_review(review))
 
 
+# Deletes existing Review tuple
 @app.delete("/api/reviews/<int:review_id>")
 def delete_review(review_id):
     review = db.get_or_404(Review, review_id)

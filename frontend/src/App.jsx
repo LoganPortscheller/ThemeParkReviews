@@ -84,6 +84,15 @@ function App() {
     setForm(Object.fromEntries(config.fields.map((field) => [field.name, row[field.name]])))
     setError('')
   }
+  async function responseData(response) {
+    const text = await response.text()
+    if (!text) return null
+    try {
+      return JSON.parse(text)
+    } catch {
+      return { error: `Request failed with status ${response.status}.` }
+    }
+  }
   async function submit(event) {
     event.preventDefault()
     setError('')
@@ -91,8 +100,8 @@ function App() {
     const payload = Object.fromEntries(Object.entries(form).map(([key, value]) => [key, ['park_id', 'user_id', 'ride_id', 'rating'].includes(key) ? Number(value) : value]))
     try {
       const response = await fetch(url, { method: editingId ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
-      const result = response.status === 204 ? null : await response.json()
-      if (!response.ok) throw new Error(result.error || `Unable to save ${config.singular}.`)
+      const result = await responseData(response)
+      if (!response.ok) throw new Error(result?.error || `Unable to save ${config.singular}.`)
         setData({ ...data, [active]: editingId ? rows.map((row) => row[config.id] === editingId ? result : row) : [...rows, result] })
       resetForm()
     } catch (requestError) { setError(requestError.message) }
@@ -101,8 +110,8 @@ function App() {
     if (!window.confirm(`Delete this ${config.singular}?`)) return
     try {
       const response = await fetch(`${config.endpoint}/${row[config.id]}`, { method: 'DELETE' })
-      const result = response.status === 204 ? null : await response.json()
-      if (!response.ok) throw new Error(result.error || `Unable to delete ${config.singular}.`)
+      const result = await responseData(response)
+      if (!response.ok) throw new Error(result?.error || `Unable to delete ${config.singular}.`)
         setData({ ...data, [active]: rows.filter((item) => item[config.id] !== row[config.id]) })
       if (editingId === row[config.id]) resetForm()
     } catch (requestError) { setError(requestError.message) }
