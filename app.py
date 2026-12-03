@@ -50,6 +50,22 @@ def init_db():
     print("Database tables created.")
 
 
+def request_data():
+    data = request.get_json(silent=True)
+    return data if isinstance(data, dict) else {}
+
+
+def text_input(data, field, max_length=None):
+    value = data.get(field)
+    if not isinstance(value, str):
+        return None
+    value = value.strip()
+    if not value or (max_length is not None and len(value) > max_length):
+        return None
+    return value
+
+
+# Gets Park tables
 @app.get("/api/parks")
 def get_parks():
     parks = Park.query.order_by(Park.park_id).all()
@@ -65,7 +81,7 @@ def get_parks():
         ]
     )
 
-
+# Returns average rating of the given park ID
 def average_park_rating(park_id):
     average = (
         db.session.query(func.avg(Review.rating))
@@ -75,14 +91,14 @@ def average_park_rating(park_id):
     )
     return round(float(average), 1) if average is not None else None
 
-
+# Creates new Park tuple
 @app.post("/api/parks")
 def create_park():
-    data = request.get_json(silent=True) or {}
-    name = data.get("name", "").strip()
-    address = data.get("address", "").strip()
+    data = request_data()
+    name = text_input(data, "name", 150)
+    address = text_input(data, "address", 150)
     if not name or not address:
-        return jsonify({"error": "Name and address are required."}), 400
+        return jsonify({"error": "Name and address are required (150 characters maximum)."}), 400
 
     park = Park(name=name, address=address)
     db.session.add(park)
@@ -99,15 +115,15 @@ def create_park():
         201,
     )
 
-
+# Updates existing park table
 @app.put("/api/parks/<int:park_id>")
 def update_park(park_id):
     park = db.get_or_404(Park, park_id)
-    data = request.get_json(silent=True) or {}
-    name = data.get("name", "").strip()
-    address = data.get("address", "").strip()
+    data = request_data()
+    name = text_input(data, "name", 150)
+    address = text_input(data, "address", 150)
     if not name or not address:
-        return jsonify({"error": "Name and address are required."}), 400
+        return jsonify({"error": "Name and address are required (150 characters maximum)."}), 400
 
     park.name = name
     park.address = address
@@ -121,15 +137,18 @@ def update_park(park_id):
         }
     )
 
-
+# Deletes an existing Park tuple
 @app.delete("/api/parks/<int:park_id>")
 def delete_park(park_id):
     park = db.get_or_404(Park, park_id)
+    if Ride.query.filter_by(park_id=park_id).first():
+        return jsonify({"error": "Delete this park's rides first."}), 409
     db.session.delete(park)
     db.session.commit()
     return "", 204
 
 
+# Serialize functions
 def serialize_ride(ride):
     return {
         "ride_id": ride.ride_id,
@@ -138,10 +157,8 @@ def serialize_ride(ride):
         "park_name": ride.park.name,
     }
 
-
 def serialize_user(user):
     return {"user_id": user.user_id, "username": user.username}
-
 
 def serialize_review(review):
     return {
@@ -155,17 +172,18 @@ def serialize_review(review):
     }
 
 
+# Gets Ride table
 @app.get("/api/rides")
 def get_rides():
     return jsonify([serialize_ride(ride) for ride in Ride.query.order_by(Ride.ride_id)])
 
-
+# Creates new Ride tuple
 @app.post("/api/rides")
 def create_ride():
-    data = request.get_json(silent=True) or {}
-    name = data.get("name", "").strip()
+    data = request_data()
+    name = text_input(data, "name", 150)
     park_id = data.get("park_id")
-    if not name or not isinstance(park_id, int):
+    if not name or type(park_id) is not int:
         return jsonify({"error": "Name and park are required."}), 400
     if not db.session.get(Park, park_id):
         return jsonify({"error": "Selected park does not exist."}), 400
@@ -174,14 +192,14 @@ def create_ride():
     db.session.commit()
     return jsonify(serialize_ride(ride)), 201
 
-
+# Updates existing Ride tuple
 @app.put("/api/rides/<int:ride_id>")
 def update_ride(ride_id):
     ride = db.get_or_404(Ride, ride_id)
-    data = request.get_json(silent=True) or {}
-    name = data.get("name", "").strip()
+    data = request_data()
+    name = text_input(data, "name", 150)
     park_id = data.get("park_id")
-    if not name or not isinstance(park_id, int):
+    if not name or type(park_id) is not int:
         return jsonify({"error": "Name and park are required."}), 400
     if not db.session.get(Park, park_id):
         return jsonify({"error": "Selected park does not exist."}), 400
@@ -190,6 +208,7 @@ def update_ride(ride_id):
     return jsonify(serialize_ride(ride))
 
 
+# Deletes existing Ride tuple
 @app.delete("/api/rides/<int:ride_id>")
 def delete_ride(ride_id):
     ride = db.get_or_404(Ride, ride_id)
@@ -200,16 +219,18 @@ def delete_ride(ride_id):
     return "", 204
 
 
+# Gets User table
 @app.get("/api/users")
 def get_users():
     return jsonify([serialize_user(user) for user in User.query.order_by(User.user_id)])
 
 
+# Creates new User tuple
 @app.post("/api/users")
 def create_user():
-    username = (request.get_json(silent=True) or {}).get("username", "").strip()
+    username = text_input(request_data(), "username", 80)
     if not username:
-        return jsonify({"error": "Username is required."}), 400
+        return jsonify({"error": "Username is required (80 characters maximum)."}), 400
     if User.query.filter_by(username=username).first():
         return jsonify({"error": "Username already exists."}), 409
     user = User(username=username)
@@ -218,12 +239,13 @@ def create_user():
     return jsonify(serialize_user(user)), 201
 
 
+# Updates existing User tuple
 @app.put("/api/users/<int:user_id>")
 def update_user(user_id):
     user = db.get_or_404(User, user_id)
-    username = (request.get_json(silent=True) or {}).get("username", "").strip()
+    username = text_input(request_data(), "username", 80)
     if not username:
-        return jsonify({"error": "Username is required."}), 400
+        return jsonify({"error": "Username is required (80 characters maximum)."}), 400
     duplicate = User.query.filter(User.username == username, User.user_id != user_id).first()
     if duplicate:
         return jsonify({"error": "Username already exists."}), 409
@@ -232,6 +254,7 @@ def update_user(user_id):
     return jsonify(serialize_user(user))
 
 
+# Deletes existing User tuple
 @app.delete("/api/users/<int:user_id>")
 def delete_user(user_id):
     user = db.get_or_404(User, user_id)
@@ -242,26 +265,29 @@ def delete_user(user_id):
     return "", 204
 
 
+# Gets Review table
 @app.get("/api/reviews")
 def get_reviews():
     return jsonify([serialize_review(review) for review in Review.query.order_by(Review.review_id)])
 
 
 def review_values(data):
-    rating, comment = data.get("rating"), data.get("comment", "").strip()
+    rating = data.get("rating")
+    comment = text_input(data, "comment")
     user_id, ride_id = data.get("user_id"), data.get("ride_id")
-    if not isinstance(rating, int) or not 1 <= rating <= 5 or not comment:
+    if type(rating) is not int or not 1 <= rating <= 5 or not comment:
         return None, "Rating (1-5) and comment are required."
-    if not isinstance(user_id, int) or not isinstance(ride_id, int):
+    if type(user_id) is not int or type(ride_id) is not int:
         return None, "User and ride are required."
     if not db.session.get(User, user_id) or not db.session.get(Ride, ride_id):
         return None, "Selected user or ride does not exist."
     return (rating, comment, user_id, ride_id), None
 
 
+# Creates Review tuple
 @app.post("/api/reviews")
 def create_review():
-    values, error = review_values(request.get_json(silent=True) or {})
+    values, error = review_values(request_data())
     if error:
         return jsonify({"error": error}), 400
     review = Review(rating=values[0], comment=values[1], user_id=values[2], ride_id=values[3])
@@ -270,10 +296,11 @@ def create_review():
     return jsonify(serialize_review(review)), 201
 
 
+# Updates existing Review tuple
 @app.put("/api/reviews/<int:review_id>")
 def update_review(review_id):
     review = db.get_or_404(Review, review_id)
-    values, error = review_values(request.get_json(silent=True) or {})
+    values, error = review_values(request_data())
     if error:
         return jsonify({"error": error}), 400
     review.rating, review.comment, review.user_id, review.ride_id = values
@@ -281,6 +308,7 @@ def update_review(review_id):
     return jsonify(serialize_review(review))
 
 
+# Deletes existing Review tuple
 @app.delete("/api/reviews/<int:review_id>")
 def delete_review(review_id):
     review = db.get_or_404(Review, review_id)
