@@ -1,5 +1,7 @@
 import unittest
 
+from sqlalchemy import inspect
+
 from app import Park, app, db, transactional
 
 
@@ -47,6 +49,28 @@ class TransactionTests(unittest.TestCase):
                 failing_operation()
 
             self.assertEqual(Park.query.count(), 0)
+
+    def test_init_db_adds_indexes_to_existing_tables(self):
+        index_names = {
+            index.name
+            for table in db.metadata.tables.values()
+            for index in table.indexes
+        }
+        with app.app_context(), db.engine.begin() as connection:
+            for index_name in index_names:
+                connection.exec_driver_sql(f'DROP INDEX IF EXISTS "{index_name}"')
+
+        result = app.test_cli_runner().invoke(args=["init-db"])
+        self.assertEqual(result.exit_code, 0, result.output)
+
+        with app.app_context():
+            inspector = inspect(db.engine)
+            actual_indexes = {
+                index["name"]
+                for table_name in db.metadata.tables
+                for index in inspector.get_indexes(table_name)
+            }
+            self.assertTrue(index_names.issubset(actual_indexes))
 
 
 if __name__ == "__main__":

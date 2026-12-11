@@ -31,7 +31,7 @@ class Ride(db.Model):
     ride_id = db.Column(db.Integer, primary_key = True)
     name = db.Column(db.String(150), nullable = False)
     park_id = db.Column(
-        db.Integer, db.ForeignKey("park.park_id"), nullable = False
+        db.Integer, db.ForeignKey("park.park_id"), nullable = False, index = True
     )
     park = db.relationship("Park", backref = "rides")
 
@@ -45,7 +45,7 @@ class Review(db.Model):
     rating = db.Column(db.Integer, nullable = False)
     comment = db.Column(db.Text, nullable = False)
     user_id = db.Column(
-        db.Integer, db.ForeignKey("user.user_id"), nullable = False
+        db.Integer, db.ForeignKey("user.user_id"), nullable = False, index = True
     )
     ride_id = db.Column(
         db.Integer, db.ForeignKey("ride.ride_id"), nullable = False
@@ -55,12 +55,16 @@ class Review(db.Model):
 
     __table_args__ = (
         CheckConstraint("rating BETWEEN 1 AND 5", name = "valid_rating"),
+        db.Index("ix_review_ride_rating", "ride_id", "rating"),
     )
 
 @app.cli.command("init-db")
 def init_db():
     db.create_all()
-    print("Database tables created.")
+    for table in db.metadata.tables.values():
+        for index in table.indexes:
+            index.create(bind=db.engine, checkfirst=True)
+    print("Database tables and indexes are up to date.")
 
 
 def request_data():

@@ -78,6 +78,12 @@ The ORM models are defined in [`app.py`](app.py).
 
 Reviews are associated with rides, and each ride belongs to a park. A park's average rating is calculated from reviews for its rides.
 
+## Indexes
+
+The schema indexes `Ride.park_id` for filtering rides by park and `Review.user_id` for checking dependent reviews when deleting a user. The composite index on `Review(ride_id, rating)` supports joining reviews to rides for park-average calculations; its `ride_id` prefix also supports checking for reviews before deleting a ride. Primary keys are indexed automatically, and the unique username constraint already creates an index, so those do not need additional indexes.
+
+Park, ride, and review text fields are currently filtered in the client rather than queried by the API, so indexing those text columns would add write/storage cost without helping the current database queries. Run `flask --app app init-db` after updating an existing checkout; the command idempotently creates indexes missing from existing tables as well as any missing tables.
+
 ## Transactions and isolation
 
 Each database-backed API request runs in a SQLAlchemy transaction. The transaction covers the request's reads, validation checks, and any write, then commits when the handler returns; an exception rolls the transaction back. This keeps checks such as “does this park still exist?” and the resulting change within one unit of work.
