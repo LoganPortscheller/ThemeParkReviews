@@ -78,6 +78,12 @@ The ORM models are defined in [`app.py`](app.py).
 
 Reviews are associated with rides, and each ride belongs to a park. A park's average rating is calculated from reviews for its rides.
 
+## Transactions and isolation
+
+Each database-backed API request runs in a SQLAlchemy transaction. The transaction covers the request's reads, validation checks, and any write, then commits when the handler returns; an exception rolls the transaction back. This keeps checks such as “does this park still exist?” and the resulting change within one unit of work.
+
+The SQLite engine is explicitly configured for `SERIALIZABLE` isolation. That level is appropriate for this small CRUD application because it prioritizes consistent relationship and uniqueness checks over maximizing simultaneous writes. SQLite may serialize or briefly block competing writers; the application does not currently retry lock errors.
+
 ## SQL injection protection
 
 All database reads and writes use SQLAlchemy's ORM. SQLAlchemy binds request values as SQL parameters rather than concatenating them into query text, so SQL-looking input is treated as data and cannot change a query's structure. Keep using ORM expressions and mapped model operations; do not build SQL statements from request values.
